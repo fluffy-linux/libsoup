@@ -96,6 +96,7 @@ tests = [
   {'name': 'misc'},
   {'name': 'multipart'},
   {'name': 'multithread'},
+  {'name': 'no-sqlite'},
   {'name': 'no-ssl'},
   {'name': 'ntlm'},
   {'name': 'range', 'parallel': false},
