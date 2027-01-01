@@ -13,10 +13,9 @@
 
 #include <stdlib.h>
 
-#include <sqlite3.h>
-
 #include "soup-cookie-jar-db.h"
 #include "soup.h"
+#include "soup-sqlite.h"
 
 /**
  * SoupCookieJarDB:
@@ -67,7 +66,8 @@ soup_cookie_jar_db_finalize (GObject *object)
 		soup_cookie_jar_db_get_instance_private (SOUP_COOKIE_JAR_DB (object));
 
 	g_free (priv->filename);
-	g_clear_pointer (&priv->db, sqlite3_close);
+	if (priv->db)
+		soup_sqlite (NULL)->close (priv->db);
 
 	G_OBJECT_CLASS (soup_cookie_jar_db_parent_class)->finalize (object);
 }
@@ -205,9 +205,9 @@ try_create_table (sqlite3 *db)
 {
 	char *error = NULL;
 
-	if (sqlite3_exec (db, CREATE_TABLE, NULL, NULL, &error)) {
+	if (soup_sqlite (NULL)->exec (db, CREATE_TABLE, NULL, NULL, &error)) {
 		g_warning ("Failed to execute query: %s", error);
-		sqlite3_free (error);
+		soup_sqlite (NULL)->free (error);
 	}
 }
 
@@ -221,16 +221,16 @@ exec_query_with_try_create_table (sqlite3 *db,
 	gboolean try_create = TRUE;
 
 try_exec:
-	if (sqlite3_exec (db, sql, callback, argument, &error)) {
+	if (soup_sqlite (NULL)->exec (db, sql, callback, argument, &error)) {
 		if (try_create) {
 			try_create = FALSE;
 			try_create_table (db);
-			sqlite3_free (error);
+			soup_sqlite (NULL)->free (error);
 			error = NULL;
 			goto try_exec;
 		} else {
 			g_warning ("Failed to execute query: %s", error);
-			sqlite3_free (error);
+			soup_sqlite (NULL)->free (error);
 		}
 	}
 }
@@ -243,22 +243,30 @@ open_db (SoupCookieJar *jar)
 		soup_cookie_jar_db_get_instance_private (SOUP_COOKIE_JAR_DB (jar));
 
 	char *error = NULL;
+	GError *missing = NULL;
+	const SoupSqlite *sqlite = soup_sqlite (&missing);
 
-	if (sqlite3_open (priv->filename, &priv->db)) {
-		sqlite3_close (priv->db);
+	if (!sqlite) {
+		g_warning ("Can't open %s: %s", priv->filename, missing->message);
+		g_error_free (missing);
+		return TRUE;
+	}
+
+	if (sqlite->open (priv->filename, &priv->db)) {
+		sqlite->close (priv->db);
 		priv->db = NULL;
 		g_warning ("Can't open %s", priv->filename);
 		return TRUE;
 	}
 
-	if (sqlite3_exec (priv->db, "PRAGMA synchronous = OFF; PRAGMA secure_delete = 1;", NULL, NULL, &error)) {
+	if (sqlite->exec (priv->db, "PRAGMA synchronous = OFF; PRAGMA secure_delete = 1;", NULL, NULL, &error)) {
 		g_warning ("Failed to execute query: %s", error);
-		sqlite3_free (error);
+		sqlite->free (error);
 	}
 
 	/* Migrate old DB to include same-site info. We simply always run this as it
 	   will safely handle a column with the same name existing */
-	sqlite3_exec (priv->db, "ALTER TABLE moz_cookies ADD COLUMN sameSite INTEGER DEFAULT 0", NULL, NULL, NULL);
+	sqlite->exec (priv->db, "ALTER TABLE moz_cookies ADD COLUMN sameSite INTEGER DEFAULT 0", NULL, NULL, NULL);
 
 	return FALSE;
 }
@@ -292,18 +300,18 @@ soup_cookie_jar_db_changed (SoupCookieJar *jar,
 	}
 
 	if (old_cookie) {
-		query = sqlite3_mprintf (QUERY_DELETE,
+		query = soup_sqlite (NULL)->mprintf (QUERY_DELETE,
 					 soup_cookie_get_name (old_cookie),
 					 soup_cookie_get_domain (old_cookie));
 		exec_query_with_try_create_table (priv->db, query, NULL, NULL);
-		sqlite3_free (query);
+		soup_sqlite (NULL)->free (query);
 	}
 
 	if (new_cookie && soup_cookie_get_expires (new_cookie)) {
 		gulong expires;
 		
 		expires = (gulong)g_date_time_to_unix (soup_cookie_get_expires (new_cookie));
-		query = sqlite3_mprintf (QUERY_INSERT, 
+		query = soup_sqlite (NULL)->mprintf (QUERY_INSERT, 
 					 soup_cookie_get_name (new_cookie),
 					 soup_cookie_get_value (new_cookie),
 					 soup_cookie_get_domain (new_cookie),
@@ -313,7 +321,7 @@ soup_cookie_jar_db_changed (SoupCookieJar *jar,
 					 soup_cookie_get_http_only (new_cookie),
 					 soup_cookie_get_same_site_policy (new_cookie));
 		exec_query_with_try_create_table (priv->db, query, NULL, NULL);
-		sqlite3_free (query);
+		soup_sqlite (NULL)->free (query);
 	}
 }
 

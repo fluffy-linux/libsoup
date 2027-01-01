@@ -86,6 +86,7 @@ soup_sources = [
   'soup-session.c',
   'soup-session-feature.c',
   'soup-socket-properties.c',
+  'soup-sqlite.c',
   'soup-status.c',
   'soup-tld.c',
   'soup-uri-utils.c',
@@ -185,7 +186,8 @@ libsoup_c_args  = [
 deps = [
   libsysprof_capture_dep,
   glib_deps,
-  sqlite_dep,
+  # Opened when it is wanted (soup-sqlite.c).
+  sqlite_dep.partial_dependency(compile_args : true, includes : true),
   libpsl_dep,
   brotlidec_dep,
   platform_deps,

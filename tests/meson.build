@@ -84,6 +84,7 @@ tests = [
   {'name': 'context'},
   {'name': 'continue'},
   {'name': 'cookies'},
+  {'name': 'cookies-db'},
   {'name': 'date'},
   {'name': 'forms'},
   {'name': 'header-parsing'},
